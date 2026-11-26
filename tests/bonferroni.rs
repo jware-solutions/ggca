@@ -7,11 +7,7 @@ fn test_adjustment_bonferroni(x: Vec<f64>, expected: Vec<f64>) {
 
     let mut adjustment_struct =
         get_adjustment_method(&AdjustmentMethod::Bonferroni, x.len() as f64);
-    let adjusted = ranked.map(|(rank, p_value)| {
-        let q_value = adjustment_struct.adjust(*p_value, rank);
-
-        q_value
-    });
+    let adjusted = ranked.map(|(rank, p_value)| adjustment_struct.adjust(*p_value, rank));
 
     adjusted
         .zip(expected.iter())

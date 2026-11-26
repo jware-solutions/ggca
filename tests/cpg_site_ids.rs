@@ -9,11 +9,8 @@ use ggca::{
 };
 use lazy_static::lazy_static;
 
-/// Vec of tuples with Gene, GEM, CpG Site ID, correlation, p-value and adjusted p-value
-pub type ResultTupleWithCpGAndAdj = Vec<(String, String, String, f64, f64, f64)>;
-
-/// Vec of tuples with Gene, GEM, CpG Site ID, correlation, p-value and adjusted p-value
-pub type ResultTupleWithCpG = Vec<(String, String, String, f64, f64, f64)>;
+type CpgResultRow = (String, String, String, f64, f64, f64);
+type ResultTupleWithCpG = Vec<CpgResultRow>;
 
 // Datasets's paths
 const DF1_PATH: &str = "tests/medium_files/methylation_gene.csv"; // mRNA = 41 rows
@@ -24,7 +21,7 @@ const TOTAL_COMBINATIONS_EVALUATED: usize = 61664;
 
 lazy_static! {
     /// Expected correlations for Pearson method, sorted by p-value descending
-    static ref EXPECTED_PEARSON_BH: ResultTupleWithCpGAndAdj = vec![
+    static ref EXPECTED_PEARSON_BH: ResultTupleWithCpG = vec![
         ("HOXB2".to_string(), "HOXB2".to_string(), "cg19047660".to_string(), -0.7794346419940181, 5.182521109223952e-127, 4.552350166370168e-125),
         ("HOXB2".to_string(), "HOXB2".to_string(), "cg20401567".to_string(), -0.7661066942629469, 3.5745533879330546e-120, 3.135437554957381e-118),
         ("HOXB2".to_string(), "HOXB2".to_string(), "cg25732028".to_string(), -0.7136550757437177, 3.785550752768964e-97, 3.315798318448088e-95),
@@ -44,7 +41,7 @@ lazy_static! {
 }
 
 /// Asserts equality between 2 vec of tuples. Checks with a zip to prevent issues with floating point equality
-pub fn assert_eq_results(result: &ResultTupleWithCpG, expected: &ResultTupleWithCpG) {
+pub fn assert_eq_results(result: &[CpgResultRow], expected: &[CpgResultRow]) {
     // Prints both
     result.iter().zip(expected.iter()).for_each(|(a, b)| {
         assert_eq!(a.0, b.0); // mRNA
@@ -57,7 +54,7 @@ pub fn assert_eq_results(result: &ResultTupleWithCpG, expected: &ResultTupleWith
 }
 
 /// Generates a Vec of tuples with all the data
-pub fn get_tuples_with_cpg_from_result(result: &Vec<CorResult>) -> ResultTupleWithCpG {
+pub fn get_tuples_with_cpg_from_result(result: &[CorResult]) -> ResultTupleWithCpG {
     result
         .iter()
         .map(|elem| {
@@ -75,27 +72,25 @@ pub fn get_tuples_with_cpg_from_result(result: &Vec<CorResult>) -> ResultTupleWi
 
 /// Computes an analysis with specific parameters (with CpG Site IDs)
 fn compute_with_cpg(
-    gene_file_path: String,
-    gem_file_path: String,
     correlation_method: CorrelationMethod,
     correlation_threshold: f64,
-    sort_buf_size: usize,
     adjustment_method: AdjustmentMethod,
     is_all_vs_all: bool,
     collect_gem_dataset: Option<bool>,
     keep_top_n: Option<usize>,
 ) -> (VecOfResults, usize, usize) {
     Analysis {
-        gene_file_path,
-        gem_file_path,
+        gene_file_path: DF1_PATH.into(),
+        gem_file_path: DF2_PATH.into(),
         gem_contains_cpg: true,
         correlation_method,
         correlation_threshold,
-        sort_buf_size,
+        sort_buf_size: 2_000_000,
         adjustment_method,
         is_all_vs_all,
         collect_gem_dataset,
         keep_top_n,
+        scratch_dir: None,
     }
     .compute()
     .unwrap()
@@ -110,11 +105,8 @@ fn cpg_site_ids_pearson_and_bh_all() {
     let keep_top_n = None;
 
     let (result, _total_row_count, number_of_elements_evaluated) = compute_with_cpg(
-        DF1_PATH.to_string(),
-        DF2_PATH.to_string(),
         CorrelationMethod::Pearson,
         0.0, // No threshold
-        2_000_000,
         AdjustmentMethod::BenjaminiHochberg,
         is_all_vs_all,
         collect_gem_dataset,
@@ -135,11 +127,8 @@ fn cpg_site_ids_pearson_and_bh_cor_0_6() {
     let keep_top_n = Some(15);
 
     let (result, _total_row_count, number_of_elements_evaluated) = compute_with_cpg(
-        DF1_PATH.to_string(),
-        DF2_PATH.to_string(),
         CorrelationMethod::Pearson,
         0.6,
-        2_000_000,
         AdjustmentMethod::BenjaminiHochberg,
         is_all_vs_all,
         collect_gem_dataset,
@@ -162,11 +151,8 @@ fn cpg_site_ids_pearson_and_bh_only_matching() {
     let keep_top_n = None;
 
     let (result, _total_row_count, number_of_elements_evaluated) = compute_with_cpg(
-        DF1_PATH.to_string(),
-        DF2_PATH.to_string(),
         CorrelationMethod::Pearson,
         0.6,
-        2_000_000,
         AdjustmentMethod::BenjaminiHochberg,
         is_all_vs_all,
         collect_gem_dataset,

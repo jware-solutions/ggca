@@ -356,6 +356,7 @@ dependencies = [
  "serde",
  "serde_derive",
  "statrs",
+ "tempfile",
 ]
 
 [[package]]

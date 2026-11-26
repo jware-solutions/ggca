@@ -37,7 +37,7 @@ mrna_file_path = "mrna.csv"
 gem_file_path = "mirna.csv"
 
 try:
-	(result_combinations, evaluated_combinations) = ggca.correlate(
+	(result_combinations, reported_count, evaluated) = ggca.correlate(
 		mrna_file_path,
 		gem_file_path,
 		correlation_method=ggca.CorrelationMethod.Pearson,
@@ -50,7 +50,7 @@ try:
 		keep_top_n=2  # Keeps only top 2 elements
 	)
 
-	print(f'Number of resulting combinations: {len(result_combinations)} of {evaluated_combinations} evaluated combinations')
+	print(f'Returned {len(result_combinations)} of {reported_count} threshold-passing pairs from {evaluated} valid pairs')
 	for combination in result_combinations:
 		print(
 			combination.gene,
@@ -72,36 +72,50 @@ except ggca.GGCAError as ex:
 ```
 
 
+### Return values
+
+`threshold_passing` is the number of valid gene–GEM pairs whose absolute correlation is greater than or equal to `correlation_threshold`, before applying `keep_top_n`. For example, a correlation of −0.8 passes a threshold of 0.7.
+
+`evaluated` is the number of pairs with defined correlations and p-values. It includes pairs below the threshold. Matching-only analysis counts matching IDs, and pairs with undefined values are excluded.
+
+- Python `correlate` and Rust `Analysis::compute` return `(results, reported_count, evaluated)`. With `keep_top_n` set, `reported_count` is `threshold_passing`. With `keep_top_n` omitted, it equals `evaluated` for compatibility. The results list or vector contains the rows selected by the threshold and any top-N limit.
+- Python `correlate_stream` and Rust `Analysis::visit_results` return `(threshold_passing, evaluated)` with or without a top-N limit. Python's `on_result` callback or Rust's closure receives each selected row. A callback error stops emission and propagates to the caller.
+
+If 12 of 100 valid pairs pass the threshold and `keep_top_n` is 5, the collecting API returns 5 rows with counts of 12 and 100. The streaming API emits the same 5 rows and returns `(12, 100)`.
+
+### Memory and scratch space
+
+- Set `collect_gem_dataset=False` (Rust `Some(false)`) to read gene and GEM samples in blocks. GGCA retains row identifiers for result lookup. With the default automatic setting, GEM inputs up to 100 MiB are loaded into memory.
+- Set `sort_buf_size` to a positive record count. A smaller buffer reduces RAM use and can result in more merge passes. A top-N request keeps a heap of at most N pairs. Equal absolute correlations are ordered by the gene row and then the GEM row, both in input order.
+- Set `scratch_dir` to an existing directory for external-sort files. Use the keyword argument in Python or the `Analysis` field in Rust. The system temporary directory is used by default.
+- Plan for up to 24 bytes per valid pair for a BH or BY run without top-N, or 8 bytes per valid pair in the top-N worst case. An intermediate merge can temporarily use up to another copy. For 716 million valid pairs, one full spill is about 16 GiB without top-N or 5.3 GiB for the worst-case top-N adjustment. Bonferroni with top-N and BH/BY with only zero raw p-values in the top N require no spills.
+
+The BH and BY adjustments use the full valid test population, including pairs below the correlation threshold. A top-N run can reread the inputs to resolve selected adjusted p-values, so keep the inputs unchanged until it finishes.
+
 ### Rust
 
 1. Add crate to `Cargo.toml`: `ggca = { version = "1.0.1", default-features = false  }`
-1. Create an analysis and run it:
+1. Create and run an analysis.
 
 ```rust
 use ggca::adjustment::AdjustmentMethod;
 use ggca::analysis::Analysis;
 use ggca::correlation::CorrelationMethod;
 
-// File's paths
-let df1_path = "mrna.csv";
-let df2_path = "mirna.csv";
-
-// Some parameters
-let gem_contains_cpg = false;
-let is_all_vs_all = true;
-let keep_top_n = Some(10); // Keeps the top 10 of correlation (sorting by abs values)
-let collect_gem_dataset = None; // Better performance. Keep small GEM files in memory
-
-let analysis = Analysis::new_from_files(df1_path.to_string(), df2_path.to_string(), false);
-let (result, number_of_elements_evaluated) = analysis.compute(
-	CorrelationMethod::Pearson,
-	0.7,
-	2_000_000,
-	AdjustmentMethod::BenjaminiHochberg,
-	is_all_vs_all,
-	collect_gem_dataset,
-	keep_top_n,
-)?;
+let analysis = Analysis {
+    gene_file_path: "mrna.csv".into(),
+    gem_file_path: "mirna.csv".into(),
+    gem_contains_cpg: false,
+    correlation_method: CorrelationMethod::Pearson,
+    correlation_threshold: 0.7,
+    sort_buf_size: 65_536,
+    adjustment_method: AdjustmentMethod::BenjaminiHochberg,
+    is_all_vs_all: true,
+    collect_gem_dataset: Some(false),
+    keep_top_n: Some(10),
+    scratch_dir: None,
+};
+let (result, _, number_of_elements_evaluated) = analysis.compute()?;
 
 println!("Number of elements -> {} of {} combinations evaluated", result.len(), number_of_elements_evaluated);
 
@@ -139,7 +153,7 @@ All the correlations results were compared directly with R-Multiomics output (ol
 
 ### Performance
 
-We use [criterion.rs][criterion] to perform benchmarks. In case you have made a contribution you can check that no regression was added to the project. Just run `cargo bench` before and after your changes to perform a statistical analysis of performance.
+Run `cargo bench --bench benchmarks` for the existing case matrix and forced-spill benchmarks. The [benchmark instructions](benches/README.md) cover peak RSS, throughput, and sampled scratch usage on larger datasets.
 
 
 ## Troubleshooting

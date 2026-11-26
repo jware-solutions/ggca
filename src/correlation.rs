@@ -535,19 +535,27 @@ pub struct Pearson {
 }
 
 impl Pearson {
-    fn new(n: usize) -> Self {
+    pub(crate) fn new(n: usize) -> Self {
         let degrees_of_freedom = (n - 2) as f64;
         Pearson {
             degrees_of_freedom,
             student_distribution: StudentsT::new(0.0, 1.0, degrees_of_freedom).unwrap(),
         }
     }
-}
+    pub(crate) fn correlate_prepared(
+        &self,
+        x: &[f64],
+        y: &[f64],
+        x_stats: PearsonStats,
+        y_stats: PearsonStats,
+    ) -> (f64, f64) {
+        let sum_xy = x.iter().zip(y).fold(0.0, |sum, (&x, &y)| sum + x * y);
+        let numerator = sum_xy - x_stats.sum * y_stats.sum / x.len() as f64;
+        let denominator = (x_stats.sum_squared_deviations * y_stats.sum_squared_deviations).sqrt();
+        self.with_p_value(numerator / denominator)
+    }
 
-impl Correlation for Pearson {
-    fn correlate(&self, x: &[f64], y: &[f64]) -> (f64, f64) {
-        let r = pearson_correlation(x, y);
-
+    fn with_p_value(&self, r: f64) -> (f64, f64) {
         // P-value (two-sided)
         // Based on R's cor.test method (https://github.com/SurajGupta/r-source/blob/a28e609e72ed7c47f6ddfbb86c85279a0750f0b7/src/library/stats/R/cor.test.R#L21)
         let statistic = self.degrees_of_freedom.sqrt() * r / (1.0 - r.powi(2)).sqrt();
@@ -561,6 +569,33 @@ impl Correlation for Pearson {
             let p_value = 2.0 * cdf.min(ccdf);
 
             (r, p_value)
+        }
+    }
+}
+
+impl Correlation for Pearson {
+    fn correlate(&self, x: &[f64], y: &[f64]) -> (f64, f64) {
+        self.with_p_value(pearson_correlation(x, y))
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PearsonStats {
+    sum: f64,
+    sum_squared_deviations: f64,
+}
+
+impl PearsonStats {
+    pub(crate) fn new(values: &[f64]) -> Self {
+        let mut sum = 0.0;
+        let mut sum_squares = 0.0;
+        for &value in values {
+            sum += value;
+            sum_squares += value * value;
+        }
+        Self {
+            sum,
+            sum_squared_deviations: sum_squares - sum * sum / values.len() as f64,
         }
     }
 }
