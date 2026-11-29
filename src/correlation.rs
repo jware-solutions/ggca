@@ -564,9 +564,8 @@ impl Pearson {
         if statistic.is_nan() {
             (r, f64::NAN)
         } else {
-            let cdf = self.student_distribution.cdf(statistic);
-            let ccdf = 1.0 - cdf;
-            let p_value = 2.0 * cdf.min(ccdf);
+            // Evaluate the tail directly before the CDF can round to 1.
+            let p_value = 2.0 * self.student_distribution.sf(statistic.abs());
 
             (r, p_value)
         }
@@ -628,9 +627,7 @@ impl Correlation for Spearman {
         if t.is_nan() {
             (rs, f64::NAN)
         } else {
-            let cdf = self.student_distribution.cdf(t.abs());
-            let ccdf = 1.0 - cdf;
-            let p_value = 2.0 * ccdf;
+            let p_value = 2.0 * self.student_distribution.sf(t.abs());
 
             (rs, p_value)
         }
