@@ -96,7 +96,7 @@ The BH and BY adjustments use the full valid test population, including pairs be
 
 ### Rust
 
-1. Add crate to `Cargo.toml`: `ggca = "1.0.1"`
+1. Add crate to `Cargo.toml`: `ggca = "2.0.0"`
 1. Create and run an analysis.
 
 ```rust
