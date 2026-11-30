@@ -18,11 +18,9 @@ fn nans_not_panic() {
     let collect_gem_dataset = Some(true); // Better performance. Keep GEM file in memory
 
     let (result, number_of_elements_evaluated) = compute_no_truncate(
-        DF1_PATH.to_string(),
-        DF2_PATH.to_string(),
+        (DF1_PATH, DF2_PATH),
         CorrelationMethod::Pearson,
         0.0, // No threshold
-        2_000_000,
         AdjustmentMethod::BenjaminiHochberg,
         is_all_vs_all,
         collect_gem_dataset,

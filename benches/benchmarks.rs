@@ -1,5 +1,6 @@
 use criterion::{
     criterion_group, criterion_main, measurement::WallTime, BenchmarkGroup, BenchmarkId, Criterion,
+    Throughput,
 };
 use ggca::{adjustment::AdjustmentMethod, analysis::Analysis, correlation::CorrelationMethod};
 
@@ -53,7 +54,7 @@ fn bench_group(
                             BenchmarkId::from_parameter(format!(
                                 // "{} (threshold = {:.1} | {}) using {} adjustment. GEM in {}",
                                 "{} | {} (t = {:.1} | {}) on {}",
-                                &cor_method, &adjustment, threshold, keep_top_desc, collect_desc
+                                cor_method, adjustment, threshold, keep_top_desc, collect_desc
                             )),
                             &(
                                 &cor_method,
@@ -82,6 +83,7 @@ fn bench_group(
                                         is_all_vs_all: true,
                                         collect_gem_dataset: Some(*collect_gem_in_ram),
                                         keep_top_n: *keep_top_n,
+                                        scratch_dir: None,
                                     }
                                     .compute()
                                     .unwrap();
@@ -115,6 +117,43 @@ pub fn ggca_benchmarks(c: &mut Criterion) {
         &mut group_methylation,
     );
     group_methylation.finish();
+
+    // Test forced spills with small files
+    let scratch = tempfile::tempdir().unwrap();
+    let mut spill = c.benchmark_group("Forced spills");
+    spill.sample_size(10);
+    for (name, gem_path, pairs) in [
+        ("mRNA/miRNA", GEM_SMALL_FILE_PATH, 600 * 299),
+        ("mRNA self-correlation", GENE_SMALL_FILE_PATH, 600 * 600),
+    ] {
+        spill.throughput(Throughput::Elements(pairs));
+        for buffer in [4_096, 16_384] {
+            let analysis = Analysis {
+                gene_file_path: GENE_SMALL_FILE_PATH.to_owned(),
+                gem_file_path: gem_path.to_owned(),
+                gem_contains_cpg: false,
+                correlation_method: CorrelationMethod::Pearson,
+                correlation_threshold: 0.6,
+                sort_buf_size: buffer,
+                adjustment_method: AdjustmentMethod::BenjaminiHochberg,
+                is_all_vs_all: true,
+                collect_gem_dataset: Some(false),
+                keep_top_n: None,
+                scratch_dir: Some(scratch.path().to_owned()),
+            };
+            spill.bench_function(BenchmarkId::new(name, buffer), |b| {
+                b.iter(|| {
+                    analysis
+                        .visit_results(|result| {
+                            std::hint::black_box(result);
+                            Ok(())
+                        })
+                        .unwrap();
+                });
+            });
+        }
+    }
+    spill.finish();
 }
 
 criterion_group!(benches, ggca_benchmarks);

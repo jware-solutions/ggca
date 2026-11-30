@@ -11,11 +11,11 @@ Computes efficiently the correlation (Pearson, Spearman or Kendall) and the p-va
 
 ## Index
 
-- [Requirements](#requirements)
 - [Usage](#usage)
 	- [Python](#python)
 	- [Rust](#rust)
-- [Contributing](#contributing)
+- [Development and contributions](#development-and-contributions)
+- [CI and release](#ci-and-release)
 - [Considerations](#considerations)
 
 
@@ -25,6 +25,8 @@ There are a few examples in `examples` folder for both languages.
 
 
 ### Python
+
+GGCA supports CPython 3.9 through 3.15 with the GIL enabled. There are no Python runtime dependencies.
 
 1. Install: `pip install ggca`
 1. Configure and call the `correlate` method:
@@ -37,7 +39,7 @@ mrna_file_path = "mrna.csv"
 gem_file_path = "mirna.csv"
 
 try:
-	(result_combinations, evaluated_combinations) = ggca.correlate(
+	(result_combinations, reported_count, evaluated) = ggca.correlate(
 		mrna_file_path,
 		gem_file_path,
 		correlation_method=ggca.CorrelationMethod.Pearson,
@@ -50,7 +52,7 @@ try:
 		keep_top_n=2  # Keeps only top 2 elements
 	)
 
-	print(f'Number of resulting combinations: {len(result_combinations)} of {evaluated_combinations} evaluated combinations')
+	print(f'Returned {len(result_combinations)} of {reported_count} threshold-passing pairs from {evaluated} valid pairs')
 	for combination in result_combinations:
 		print(
 			combination.gene,
@@ -72,36 +74,50 @@ except ggca.GGCAError as ex:
 ```
 
 
+### Return values
+
+`threshold_passing` is the number of valid gene–GEM pairs whose absolute correlation is greater than or equal to `correlation_threshold`, before applying `keep_top_n`. For example, a correlation of −0.8 passes a threshold of 0.7.
+
+`evaluated` is the number of pairs with defined correlations and p-values. It includes pairs below the threshold. Matching-only analysis counts matching IDs, and pairs with undefined values are excluded.
+
+- Python `correlate` and Rust `Analysis::compute` return `(results, reported_count, evaluated)`. With `keep_top_n` set, `reported_count` is `threshold_passing`. With `keep_top_n` omitted, it equals `evaluated` for compatibility. The results list or vector contains the rows selected by the threshold and any top-N limit.
+- Python `correlate_stream` and Rust `Analysis::visit_results` return `(threshold_passing, evaluated)` with or without a top-N limit. Python's `on_result` callback or Rust's closure receives each selected row. A callback error stops emission and propagates to the caller.
+
+If 12 of 100 valid pairs pass the threshold and `keep_top_n` is 5, the collecting API returns 5 rows with counts of 12 and 100. The streaming API emits the same 5 rows and returns `(12, 100)`.
+
+### Memory and scratch space
+
+- Set `collect_gem_dataset=False` (Rust `Some(false)`) to read gene and GEM samples in blocks. GGCA retains row identifiers for result lookup. With the default automatic setting, GEM inputs up to 100 MiB are loaded into memory.
+- Set `sort_buf_size` to a positive record count. A smaller buffer reduces RAM use and can result in more merge passes. A top-N request keeps a heap of at most N pairs. Equal absolute correlations are ordered by the gene row and then the GEM row, both in input order.
+- Set `scratch_dir` to an existing directory for external-sort files. Use the keyword argument in Python or the `Analysis` field in Rust. The system temporary directory is used by default.
+- Plan for up to 24 bytes per valid pair for a BH or BY run without top-N, or 8 bytes per valid pair in the top-N worst case. An intermediate merge can temporarily use up to another copy. For 716 million valid pairs, one full spill is about 16 GiB without top-N or 5.3 GiB for the worst-case top-N adjustment. Bonferroni with top-N and BH/BY with only zero raw p-values in the top N require no spills.
+
+The BH and BY adjustments use the full valid test population, including pairs below the correlation threshold. A top-N run can reread the inputs to resolve selected adjusted p-values, so keep the inputs unchanged until it finishes.
+
 ### Rust
 
-1. Add crate to `Cargo.toml`: `ggca = { version = "1.0.1", default-features = false  }`
-1. Create an analysis and run it:
+1. Add crate to `Cargo.toml`: `ggca = "1.0.1"`
+1. Create and run an analysis.
 
 ```rust
 use ggca::adjustment::AdjustmentMethod;
 use ggca::analysis::Analysis;
 use ggca::correlation::CorrelationMethod;
 
-// File's paths
-let df1_path = "mrna.csv";
-let df2_path = "mirna.csv";
-
-// Some parameters
-let gem_contains_cpg = false;
-let is_all_vs_all = true;
-let keep_top_n = Some(10); // Keeps the top 10 of correlation (sorting by abs values)
-let collect_gem_dataset = None; // Better performance. Keep small GEM files in memory
-
-let analysis = Analysis::new_from_files(df1_path.to_string(), df2_path.to_string(), false);
-let (result, number_of_elements_evaluated) = analysis.compute(
-	CorrelationMethod::Pearson,
-	0.7,
-	2_000_000,
-	AdjustmentMethod::BenjaminiHochberg,
-	is_all_vs_all,
-	collect_gem_dataset,
-	keep_top_n,
-)?;
+let analysis = Analysis {
+    gene_file_path: "mrna.csv".into(),
+    gem_file_path: "mirna.csv".into(),
+    gem_contains_cpg: false,
+    correlation_method: CorrelationMethod::Pearson,
+    correlation_threshold: 0.7,
+    sort_buf_size: 65_536,
+    adjustment_method: AdjustmentMethod::BenjaminiHochberg,
+    is_all_vs_all: true,
+    collect_gem_dataset: Some(false),
+    keep_top_n: Some(10),
+    scratch_dir: None,
+};
+let (result, _, number_of_elements_evaluated) = analysis.compute()?;
 
 println!("Number of elements -> {} of {} combinations evaluated", result.len(), number_of_elements_evaluated);
 
@@ -121,11 +137,23 @@ or
 
 ### Development and contributions
 
-All kind of help is welcome! Feel free o submit an issue or a PR.
+Issues and pull requests are welcome. Cargo builds and tests require stable Rust and a supported CPython installation with a linkable `libpython`.
 
-- Build for rust: `cargo build [--release]` or run an example in the `examples` folder with `cargo run --example [name of the example]`
-- Build and run in Python: run `cargo build [--release]` and follow [the official instructions][pyo3-python-import] to import the compiled library in your Python script.
-- Build for Python (uses Maturin) and it's generated by CI [maturin-actions][maturin-actions]
+- Run Rust checks with `cargo fmt --all --check`, `cargo clippy --locked --all-targets --all-features -- -D warnings`, and `cargo test --locked`.
+- Build and install the Python package with `python -m pip install .` from an active virtual environment. Run `python tests/python_smoke.py` to check the installed extension. Run `maturin build --release --locked` to build a wheel with Maturin 1.16 or newer.
+- Set `PYO3_PYTHON` to the full path to the interpreter you want Cargo to use if you have multiple Python installations. On Debian or Ubuntu, install `python3-dev` if the system interpreter lacks a linkable `libpython`. If you use a standalone CPython build on Linux, include its `lib` directory in `LD_LIBRARY_PATH` so the Rust tests can load `libpython`.
+
+### CI and release
+
+Pull requests run Rust tests and Clippy on Linux, macOS, and Windows, and smoke-test the Linux wheel on CPython 3.9 through 3.15. Every push to `main` runs those checks before publishing new versions. Release-plz publishes to crates.io and creates a `ggca-v<version>` tag and GitHub Release with generated notes. The workflow also publishes wheels and a source distribution to PyPI. [Release-plz][release-plz]
+
+Add a `CARGO_REGISTRY_TOKEN` repository secret under **Settings → Secrets and variables → Actions** with permission to publish `ggca` to crates.io. Tags and GitHub Releases use the automatic `GITHUB_TOKEN` with `contents: write` permission.
+
+Create the `release` environment in GitHub. In the PyPI project's **Publishing** settings, add a GitHub Actions Trusted Publisher with owner `jware-solutions`, repository `ggca`, workflow `release.yml`, and environment `release`. [PyPI Trusted Publishing setup][pypi-trusted-publisher]
+
+Both packages take their version from `Cargo.toml`. Already published versions are skipped. For a release to both registries, choose a version newer than the published versions, run `cargo update --workspace`, and commit `Cargo.lock` with the manifest.
+
+Manual runs default to `dry_run = true`. They run CI, verify the crate with `cargo +stable package --locked`, and build the Python distributions without publishing. To publish manually, run the workflow on `main` with `dry_run` turned off. If a PyPI upload is interrupted, rerun the failed job from the original workflow run to reuse its artifacts.
 
 
 ### Tests
@@ -139,81 +167,7 @@ All the correlations results were compared directly with R-Multiomics output (ol
 
 ### Performance
 
-We use [criterion.rs][criterion] to perform benchmarks. In case you have made a contribution you can check that no regression was added to the project. Just run `cargo bench` before and after your changes to perform a statistical analysis of performance.
-
-
-## Troubleshooting
-
-### Undefined References During Compilation (Ubuntu)
-
-If you encounter errors related to undefined references when compiling the project on Ubuntu, such as:
-
-```
-undefined reference to `_Py_Dealloc`
-undefined reference to `PyGILState_Release`
-undefined reference to `PyUnicode_AsUTF8AndSize`
-```
-
-Or linking errors like:
-
-> error: linking with `cc` failed: exit status: 1\
-> ...\
-> = note: some `extern` functions couldn't be found; some native libraries may need to be installed or have their path specified\
-> = note: use the `-l` flag to specify native libraries to link\
-> = note: use the `cargo:rustc-link-lib` directive to specify the native libraries to link with Cargo (see https://doc.rust-lang.org/cargo/reference/build-scripts.html#cargorustc-link-libkindname)
-
-This typically happens because the necessary Python development libraries are either not installed or the linker is unable to find them. Below are steps to resolve this issue.
-
-### Steps to Resolve:
-
-1. **Install Python Development Libraries**:
-   Ensure that the Python development headers and libraries are installed. You can install them using the following command:
-   
-   ```bash
-   sudo apt-get install python3-dev
-   ```
-
-   This will provide the necessary files for linking Rust with Python.
-
-2. **Ensure Correct Python Version**:
-   Make sure you are using the correct version of Python that matches the libraries you are linking against. You can check your Python version by running:
-
-   ```bash
-   python3 --version
-   ```
-
-   If you have multiple Python versions installed, ensure that your environment is set up to use the correct one. You can do this using virtual environments or by explicitly setting the `PYTHON_PATH` and `LD_LIBRARY_PATH` environment variables.
-
-3. **Set Up Correct Linker Flags**:
-   If you are still encountering issues, ensure that the linker is able to find the necessary libraries. Add the following configuration to your `Cargo.toml`:
-
-   ```toml
-   [dependencies]
-   pyo3 = { version = "0.15", features = ["extension-module"] }
-
-   [build]
-   rustflags = ["-L", "/usr/lib/python3.x/config-x.x-x86_64-linux-gnu", "-lpython3.x"]
-   ```
-
-   Replace `3.x` with the version of Python you're using, e.g., `3.8` for Python 3.8.
-
-   Or just set the environment variables before compiling:
-
-   ```bash
-   export RUSTFLAGS="-L /usr/lib/python3.x/config-3.x-x86_64-linux-gnu -lpython3.x"
-   ```
-
-4. **Verify Library Paths**:
-   Ensure that the paths to the Python libraries are correctly set up. You can export these variables before compiling:
-
-   ```bash
-   export LD_LIBRARY_PATH=/usr/lib/python3.x/config-x.x-x86_64-linux-gnu:$LD_LIBRARY_PATH
-   export LIBRARY_PATH=/usr/lib/python3.x/config-x.x-x86_64-linux-gnu:$LIBRARY_PATH
-   ```
-
-   This will help the linker locate the necessary Python libraries.
-
-By following these steps, the undefined reference errors should be resolved, and your compilation should complete successfully. If the issue persists, consider checking your system’s Python installation and ensuring all dependencies are properly installed.
+Run `cargo bench --bench benchmarks` for the existing case matrix and forced-spill benchmarks. The [benchmark instructions](benches/README.md) cover peak RSS, throughput, and sampled scratch usage on larger datasets.
 
 
 ## Considerations
@@ -237,7 +191,6 @@ If you use any part of our code, or the tool itself is useful for your research,
 [pypi-site]: https://pypi.org/project/ggca/
 [crate-site]: https://crates.io/crates/ggca
 [cpg-site]: https://en.wikipedia.org/wiki/CpG_site
-[pyo3-issue]: https://github.com/PyO3/pyo3/issues/1084
 [r-cor-test]: https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/cor.test
 [r-p-adjust]: https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/p.adjust
 [statsmodels]: https://www.statsmodels.org/dev/generated/statsmodels.stats.multitest.multipletests.html
@@ -245,6 +198,5 @@ If you use any part of our code, or the tool itself is useful for your research,
 [colorectal-dataset]: https://cbioportal-datahub.s3.amazonaws.com/coadread_tcga_pub.tar.gz
 [multiomix]: https://www.multiomix.org
 [env-logger]: https://docs.rs/env_logger/latest/env_logger/
-[maturin-actions]: https://github.com/PyO3/maturin-action
-[criterion]: https://github.com/bheisler/criterion.rs
-[pyo3-python-import]: https://pyo3.rs/v0.22.1/building-and-distribution#manual-builds
+[release-plz]: https://release-plz.dev/
+[pypi-trusted-publisher]: https://docs.pypi.org/trusted-publishers/adding-a-publisher/

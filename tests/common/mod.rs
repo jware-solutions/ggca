@@ -7,14 +7,14 @@ use ggca::{
 };
 use itertools::Itertools;
 
-/// Vec of tuples with Gene, GEM, correlation, p-value and adjusted p-value
-pub type ResultTupleSimple = Vec<(String, String, f64, f64, f64)>;
+type ResultRow = (String, String, f64, f64, f64);
+type UnadjustedResultRow = (String, String, f64, f64);
 
-/// Vec of tuples with Gene, GEM, correlation and p-value
-pub type ResultTupleWithoutAdj = Vec<(String, String, f64, f64)>;
+pub type ResultTupleSimple = Vec<ResultRow>;
+pub type ResultTupleWithoutAdj = Vec<UnadjustedResultRow>;
 
 /// Generates a Vec of tuples with all the data without the CpG Sited ID
-pub fn get_tuples_from_result(result: &Vec<CorResult>) -> ResultTupleSimple {
+pub fn get_tuples_from_result(result: &[CorResult]) -> ResultTupleSimple {
     result
         .iter()
         .map(|elem| {
@@ -31,8 +31,8 @@ pub fn get_tuples_from_result(result: &Vec<CorResult>) -> ResultTupleSimple {
 
 /// Merges correlation and p-values result with adjustment. It's responsibility of developers to provide correct order
 pub fn merge_with_adjustment(
-    result: &ResultTupleWithoutAdj,
-    adjustment_result: &Vec<f64>,
+    result: &[UnadjustedResultRow],
+    adjustment_result: &[f64],
 ) -> ResultTupleSimple {
     result
         .iter()
@@ -42,7 +42,7 @@ pub fn merge_with_adjustment(
 }
 
 /// Asserts equality between 2 vec of tuples. Checks with a zip to prevent issues with floating point equality
-pub fn assert_eq_results(result: &ResultTupleSimple, expected: &ResultTupleSimple) {
+pub fn assert_eq_results(result: &[ResultRow], expected: &[ResultRow]) {
     result.iter().zip(expected.iter()).for_each(|(a, b)| {
         assert_eq!(a.0, b.0); // mRNA
         assert_eq!(a.1, b.1); // GEM
@@ -53,7 +53,7 @@ pub fn assert_eq_results(result: &ResultTupleSimple, expected: &ResultTupleSimpl
 }
 
 /// Sorts a vec of tuples by abs correlation descending
-pub fn get_sorted_by_correlation_abs_desc(result: &ResultTupleSimple) -> ResultTupleSimple {
+pub fn get_sorted_by_correlation_abs_desc(result: &[ResultRow]) -> ResultTupleSimple {
     result
         .iter()
         .sorted_by(|a, b| b.2.abs().partial_cmp(&a.2.abs()).unwrap())
@@ -62,9 +62,7 @@ pub fn get_sorted_by_correlation_abs_desc(result: &ResultTupleSimple) -> ResultT
 }
 
 /// Sorts a vec of tuples by abs correlation descending and then by gene and GEM
-pub fn get_sorted_by_correlation_abs_desc_gene_gem(
-    result: &ResultTupleSimple,
-) -> ResultTupleSimple {
+pub fn get_sorted_by_correlation_abs_desc_gene_gem(result: &[ResultRow]) -> ResultTupleSimple {
     result
         .iter()
         .sorted_by(|a, b| {
@@ -88,21 +86,17 @@ pub fn get_sorted_by_correlation_abs_desc_gene_gem(
 
 /// Computes an analysis with specific parameters, without CpG Site IDs and without truncating (keep_top_n = None)
 pub fn compute_no_truncate(
-    gene_file_path: String,
-    gem_file_path: String,
+    paths: (&str, &str),
     correlation_method: CorrelationMethod,
     correlation_threshold: f64,
-    sort_buf_size: usize,
     adjustment_method: AdjustmentMethod,
     is_all_vs_all: bool,
     collect_gem_dataset: Option<bool>,
 ) -> (VecOfResults, usize) {
     let (result, _, number_of_combinations_evaluated) = compute_with_top_n(
-        gene_file_path,
-        gem_file_path,
+        paths,
         correlation_method,
         correlation_threshold,
-        sort_buf_size,
         adjustment_method,
         is_all_vs_all,
         collect_gem_dataset,
@@ -114,27 +108,26 @@ pub fn compute_no_truncate(
 
 /// Computes an analysis with specific parameters (truncating with the `keep_top_n` parameter), without CpG Site IDs
 pub fn compute_with_top_n(
-    gene_file_path: String,
-    gem_file_path: String,
+    paths: (&str, &str),
     correlation_method: CorrelationMethod,
     correlation_threshold: f64,
-    sort_buf_size: usize,
     adjustment_method: AdjustmentMethod,
     is_all_vs_all: bool,
     collect_gem_dataset: Option<bool>,
     keep_top_n: Option<usize>,
 ) -> (VecOfResults, usize, usize) {
     Analysis {
-        gene_file_path,
-        gem_file_path,
+        gene_file_path: paths.0.into(),
+        gem_file_path: paths.1.into(),
         gem_contains_cpg: false,
         correlation_method,
         correlation_threshold,
-        sort_buf_size,
+        sort_buf_size: 2_000_000,
         adjustment_method,
         is_all_vs_all,
         collect_gem_dataset,
         keep_top_n,
+        scratch_dir: None,
     }
     .compute()
     .unwrap()

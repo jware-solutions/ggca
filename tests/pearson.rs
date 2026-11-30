@@ -97,11 +97,9 @@ fn pearson_and_bh_all() {
     let collect_gem_dataset = Some(true); // Better performance. Keep GEM file in memory
 
     let (result, number_of_elements_evaluated) = compute_no_truncate(
-        DF1_PATH.to_string(),
-        DF2_PATH.to_string(),
+        (DF1_PATH, DF2_PATH),
         CorrelationMethod::Pearson,
         0.0, // No threshold
-        2_000_000,
         AdjustmentMethod::BenjaminiHochberg,
         is_all_vs_all,
         collect_gem_dataset,
@@ -120,11 +118,9 @@ fn pearson_and_bh_cor_0_6() {
     let collect_gem_dataset = Some(true); // Better performance. Keep GEM file in memory
 
     let (result, number_of_elements_evaluated) = compute_no_truncate(
-        DF1_PATH.to_string(),
-        DF2_PATH.to_string(),
+        (DF1_PATH, DF2_PATH),
         CorrelationMethod::Pearson,
         0.6,
-        2_000_000,
         AdjustmentMethod::BenjaminiHochberg,
         is_all_vs_all,
         collect_gem_dataset,
@@ -146,11 +142,9 @@ fn pearson_and_bh_cor_0_6_top_10() {
     let collect_gem_dataset = Some(true); // Better performance. Keep GEM file in memory
 
     let (result, total_combinations_count, number_of_elements_evaluated) = compute_with_top_n(
-        DF1_PATH.to_string(),
-        DF2_PATH.to_string(),
+        (DF1_PATH, DF2_PATH),
         CorrelationMethod::Pearson,
         0.6,
-        2_000_000,
         AdjustmentMethod::BenjaminiHochberg,
         is_all_vs_all,
         collect_gem_dataset,
@@ -171,11 +165,9 @@ fn pearson_and_bh_top_10() {
     let collect_gem_dataset = Some(true); // Better performance. Keep GEM file in memory
 
     let (result, total_combinations_count, number_of_elements_evaluated) = compute_with_top_n(
-        DF1_PATH.to_string(),
-        DF2_PATH.to_string(),
+        (DF1_PATH, DF2_PATH),
         CorrelationMethod::Pearson,
         0.0, // No threshold
-        2_000_000,
         AdjustmentMethod::BenjaminiHochberg,
         is_all_vs_all,
         collect_gem_dataset,
@@ -205,11 +197,9 @@ fn pearson_and_bh_cor_1() {
     let collect_gem_dataset = Some(true); // Better performance. Keep GEM file in memory
 
     let (result, number_of_elements_evaluated) = compute_no_truncate(
-        DF1_PATH.to_string(),
-        DF2_PATH.to_string(),
+        (DF1_PATH, DF2_PATH),
         CorrelationMethod::Pearson,
         1.0,
-        2_000_000,
         AdjustmentMethod::BenjaminiHochberg,
         is_all_vs_all,
         collect_gem_dataset,
@@ -227,11 +217,9 @@ fn pearson_and_bh_only_matching() {
     let collect_gem_dataset = Some(true); // Better performance. Keep GEM file in memory
 
     let (result, number_of_elements_evaluated) = compute_no_truncate(
-        DF1_PATH.to_string(),
-        DF2_PATH.to_string(),
+        (DF1_PATH, DF2_PATH),
         CorrelationMethod::Pearson,
         1.0,
-        2_000_000,
         AdjustmentMethod::BenjaminiHochberg,
         is_all_vs_all,
         collect_gem_dataset,
@@ -250,11 +238,9 @@ fn pearson_and_bonferroni_cor_0_6() {
     let collect_gem_dataset = Some(true); // Better performance. Keep GEM file in memory
 
     let (result, number_of_elements_evaluated) = compute_no_truncate(
-        DF1_PATH.to_string(),
-        DF2_PATH.to_string(),
+        (DF1_PATH, DF2_PATH),
         CorrelationMethod::Pearson,
         0.6,
-        2_000_000,
         AdjustmentMethod::Bonferroni,
         is_all_vs_all,
         collect_gem_dataset,
@@ -281,11 +267,9 @@ fn pearson_and_by_cor_0_6() {
     let collect_gem_dataset = Some(true); // Better performance. Keep GEM file in memory
 
     let (result, number_of_elements_evaluated) = compute_no_truncate(
-        DF1_PATH.to_string(),
-        DF2_PATH.to_string(),
+        (DF1_PATH, DF2_PATH),
         CorrelationMethod::Pearson,
         0.6,
-        2_000_000,
         AdjustmentMethod::BenjaminiYekutieli,
         is_all_vs_all,
         collect_gem_dataset,

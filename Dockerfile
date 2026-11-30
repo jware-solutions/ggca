@@ -1,4 +1,4 @@
-FROM konstin2/maturin:v0.12.10
+FROM ghcr.io/pyo3/maturin:v1.16.0
 
 WORKDIR /io
 

@@ -29,6 +29,7 @@ fn main() -> PyResult<()> {
         is_all_vs_all,
         collect_gem_dataset,
         keep_top_n,
+        scratch_dir: None,
     };
 
     let (result, _total_combinations_count, number_of_elements_evaluated) = analysis.compute()?;
