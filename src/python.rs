@@ -38,7 +38,7 @@ fn correlate(
     keep_top_n: Option<usize>,
     scratch_dir: Option<PathBuf>,
 ) -> PyResult<(VecOfResults, usize, usize)> {
-    py.allow_threads(|| {
+    py.detach(|| {
         // Creates analysis and run
         let analysis = Analysis {
             gene_file_path,
@@ -86,7 +86,7 @@ fn correlate_stream(
             "on_result must be callable",
         ));
     }
-    py.allow_threads(|| {
+    py.detach(|| {
         let analysis = Analysis {
             gene_file_path,
             gem_file_path,
@@ -100,14 +100,13 @@ fn correlate_stream(
             keep_top_n,
             scratch_dir,
         };
-        analysis.visit_results(|result| {
-            Python::with_gil(|py| on_result.call1(py, (result,)).map(|_| ()))
-        })
+        analysis
+            .visit_results(|result| Python::attach(|py| on_result.call1(py, (result,)).map(|_| ())))
     })
 }
 
 /// A Python module implemented in Rust.
-#[pymodule]
+#[pymodule(gil_used = true)]
 fn ggca(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     // Functions
     m.add_function(wrap_pyfunction!(correlate, m)?)?;
@@ -121,19 +120,19 @@ fn ggca(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CorResult>()?;
 
     // Errors
-    m.add("GGCAError", py.get_type_bound::<GGCAError>())?;
+    m.add("GGCAError", py.get_type::<GGCAError>())?;
     m.add(
         "GGCADiffSamplesLength",
-        py.get_type_bound::<GGCADiffSamplesLength>(),
+        py.get_type::<GGCADiffSamplesLength>(),
     )?;
-    m.add("GGCADiffSamples", py.get_type_bound::<GGCADiffSamples>())?;
+    m.add("GGCADiffSamples", py.get_type::<GGCADiffSamples>())?;
     m.add(
         "InvalidCorrelationMethod",
-        py.get_type_bound::<InvalidCorrelationMethod>(),
+        py.get_type::<InvalidCorrelationMethod>(),
     )?;
     m.add(
         "InvalidAdjustmentMethod",
-        py.get_type_bound::<InvalidAdjustmentMethod>(),
+        py.get_type::<InvalidAdjustmentMethod>(),
     )?;
     Ok(())
 }

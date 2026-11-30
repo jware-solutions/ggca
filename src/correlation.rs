@@ -1,19 +1,24 @@
-use bincode::{deserialize, serialize};
+use bincode_next::{
+    config,
+    error::{DecodeError, EncodeError},
+    serde as codec,
+};
 use extsort::Sortable;
 use itertools::Itertools;
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use pyo3::types::PyDict;
 use pyo3::types::PyTuple;
 use rayon::slice::ParallelSliceMut;
-use serde_derive::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use statrs::distribution::ContinuousCDF;
 use statrs::distribution::Normal;
 use statrs::distribution::StudentsT;
 use std::cmp::Ordering;
 use std::{
     fmt::Debug,
-    io::{Read, Write},
+    io::{self, Read, Write},
 };
 
 fn pairs_comparator(a: &f64, b: &f64) -> Ordering {
@@ -384,69 +389,33 @@ impl CorResult {
     }
 
     // Adds support for pickle
-    pub fn __setstate__(&mut self, py: Python, state: PyObject) -> PyResult<()> {
-        match state.extract::<Bound<'_, PyTuple>>(py) {
-            Ok(args) => {
-                let gene_bytes = args
-                    .get_item(0)
-                    .unwrap()
-                    .extract::<Bound<'_, PyBytes>>()
-                    .unwrap();
-                self.gene = deserialize(gene_bytes.as_bytes()).unwrap();
-
-                let gem_bytes = args
-                    .get_item(1)
-                    .unwrap()
-                    .extract::<Bound<'_, PyBytes>>()
-                    .unwrap();
-                self.gem = deserialize(gem_bytes.as_bytes()).unwrap();
-
-                let cpg_site_id_bytes = args
-                    .get_item(2)
-                    .unwrap()
-                    .extract::<Bound<'_, PyBytes>>()
-                    .unwrap();
-                self.cpg_site_id = deserialize(cpg_site_id_bytes.as_bytes()).unwrap();
-
-                let correlation_bytes = args
-                    .get_item(3)
-                    .unwrap()
-                    .extract::<Bound<'_, PyBytes>>()
-                    .unwrap();
-                self.correlation = deserialize(correlation_bytes.as_bytes()).unwrap();
-
-                let p_value_bytes = args
-                    .get_item(4)
-                    .unwrap()
-                    .extract::<Bound<'_, PyBytes>>()
-                    .unwrap();
-                self.p_value = deserialize(p_value_bytes.as_bytes()).unwrap();
-
-                let adjusted_p_value_bytes = args
-                    .get_item(5)
-                    .unwrap()
-                    .extract::<Bound<'_, PyBytes>>()
-                    .unwrap();
-                self.adjusted_p_value = deserialize(adjusted_p_value_bytes.as_bytes()).unwrap();
-
-                Ok(())
-            }
-            Err(e) => Err(e),
-        }
+    pub fn __setstate__(&mut self, py: Python, state: Py<PyAny>) -> PyResult<()> {
+        let args = state.extract::<Bound<'_, PyTuple>>(py)?;
+        *self = Self {
+            gene: decode_pickle_field(&args, 0)?,
+            gem: decode_pickle_field(&args, 1)?,
+            cpg_site_id: decode_pickle_field(&args, 2)?,
+            correlation: decode_pickle_field(&args, 3)?,
+            p_value: decode_pickle_field(&args, 4)?,
+            adjusted_p_value: decode_pickle_field(&args, 5)?,
+        };
+        Ok(())
     }
 
     // Adds support for pickle
-    pub fn __getstate__(&self, py: Python) -> PyResult<PyObject> {
-        let obj = (
-            PyBytes::new_bound(py, &serialize(&self.gene).unwrap()),
-            PyBytes::new_bound(py, &serialize(&self.gem).unwrap()),
-            PyBytes::new_bound(py, &serialize(&self.cpg_site_id).unwrap()),
-            PyBytes::new_bound(py, &serialize(&self.correlation).unwrap()),
-            PyBytes::new_bound(py, &serialize(&self.p_value).unwrap()),
-            PyBytes::new_bound(py, &serialize(&self.adjusted_p_value).unwrap()),
-        )
-            .to_object(py);
-        Ok(obj)
+    pub fn __getstate__(&self, py: Python) -> PyResult<Py<PyAny>> {
+        let args = PyTuple::new(
+            py,
+            [
+                encode_pickle_field(py, &self.gene)?,
+                encode_pickle_field(py, &self.gem)?,
+                encode_pickle_field(py, &self.cpg_site_id)?,
+                encode_pickle_field(py, self.correlation)?,
+                encode_pickle_field(py, self.p_value)?,
+                encode_pickle_field(py, self.adjusted_p_value)?,
+            ],
+        )?;
+        Ok(args.into_any().unbind())
     }
 
     /// Returns the CpG Site ID description. Empty String if it's None
@@ -481,16 +450,34 @@ impl CorResult {
     }
 
     /// Returns a dictionary with the CorResult fields
-    pub fn __dict__(&self, py: Python) -> PyResult<PyObject> {
-        let dict = PyDict::new_bound(py);
+    pub fn __dict__(&self, py: Python) -> PyResult<Py<PyAny>> {
+        let dict = PyDict::new(py);
         dict.set_item("gene", self.gene.clone())?;
         dict.set_item("gem", self.gem.clone())?;
         dict.set_item("cpg_site_id", self.cpg_site_id_description())?;
         dict.set_item("correlation", self.correlation.unwrap_or(0.0))?;
         dict.set_item("p_value", self.p_value.unwrap_or(0.0))?;
         dict.set_item("adjusted_p_value", self.adjusted_p_value.unwrap_or(0.0))?;
-        Ok(dict.to_object(py))
+        Ok(dict.into_any().unbind())
     }
+}
+
+// Keep the bincode 1 byte layout used by existing CorResult pickles.
+fn encode_pickle_field(py: Python<'_>, value: impl Serialize) -> PyResult<Bound<'_, PyBytes>> {
+    let bytes = codec::encode_to_vec(value, config::legacy())
+        .map_err(|err| PyValueError::new_err(err.to_string()))?;
+    Ok(PyBytes::new(py, &bytes))
+}
+
+fn decode_pickle_field<T: DeserializeOwned>(
+    args: &Bound<'_, PyTuple>,
+    index: usize,
+) -> PyResult<T> {
+    let field = args.get_item(index)?;
+    let bytes = field.cast::<PyBytes>()?.as_bytes();
+    codec::decode_from_slice(bytes, config::legacy())
+        .map(|(value, _)| value)
+        .map_err(|err| PyValueError::new_err(err.to_string()))
 }
 
 impl std::fmt::Display for CorResult {
@@ -514,13 +501,20 @@ impl std::fmt::Display for CorResult {
 impl Eq for CorResult {}
 
 impl Sortable for CorResult {
-    fn encode<W: Write>(&self, writer: &mut W) {
-        let serialized = bincode::serialize(self).unwrap();
-        writer.write_all(&serialized[..]).unwrap();
+    fn encode<W: Write>(&self, writer: &mut W) -> io::Result<()> {
+        codec::encode_into_std_write(self, writer, config::legacy())
+            .map(|_| ())
+            .map_err(|err| match err {
+                EncodeError::Io { inner, .. } => inner,
+                err => io::Error::other(err),
+            })
     }
 
-    fn decode<R: Read>(reader: &mut R) -> Option<Self> {
-        bincode::deserialize_from(reader).ok()
+    fn decode<R: Read>(reader: &mut R) -> io::Result<Self> {
+        codec::decode_from_std_read(reader, config::legacy()).map_err(|err| match err {
+            DecodeError::Io { inner, .. } => inner,
+            err => io::Error::new(io::ErrorKind::InvalidData, err),
+        })
     }
 }
 
@@ -660,7 +654,7 @@ impl Correlation for Kendall {
     }
 }
 
-#[pyclass(eq, eq_int)]
+#[pyclass(eq, eq_int, from_py_object)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum CorrelationMethod {
     Spearman = 1,

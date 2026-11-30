@@ -145,7 +145,7 @@ pub fn ggca_benchmarks(c: &mut Criterion) {
                 b.iter(|| {
                     analysis
                         .visit_results(|result| {
-                            criterion::black_box(result);
+                            std::hint::black_box(result);
                             Ok(())
                         })
                         .unwrap();

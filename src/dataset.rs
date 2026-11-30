@@ -78,7 +78,7 @@ impl LazyMatrix {
         };
         let mut values = Vec::with_capacity(self.record.len() - sample_start);
         for (index, cell) in cells.enumerate() {
-            let value = fast_float::parse(cell).map_err(|_| {
+            let value = fast_float2::parse(cell).map_err(|_| {
                 let line = self.record.position().map_or(0, Position::line);
                 dataset_error(
                     &self.path,

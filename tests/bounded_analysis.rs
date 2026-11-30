@@ -177,7 +177,7 @@ fn spill_cleanup_on_callback_error_and_scratch_error() {
             Err(PyValueError::new_err("stop streaming"))
         })
         .unwrap_err();
-    pyo3::prepare_freethreaded_python();
+    pyo3::Python::initialize();
     assert!(error.to_string().contains("stop streaming"));
     assert_eq!(fs::read_dir(scratch.path()).unwrap().count(), 0);
 
@@ -206,7 +206,7 @@ fn malformed_sample_reports_file_location_and_releases_runs() {
     gems.push_str("z\tbroken\t1\t2\tbad\t4\t5\n");
     fs::write(&analysis.gem_file_path, gems).unwrap();
 
-    pyo3::prepare_freethreaded_python();
+    pyo3::Python::initialize();
     let error = analysis.compute().unwrap_err();
     assert!(error.to_string().contains("line 514, column 5"));
     assert_eq!(fs::read_dir(scratch.path()).unwrap().count(), 0);

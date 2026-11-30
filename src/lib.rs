@@ -110,10 +110,6 @@
 
 pub mod adjustment;
 pub mod analysis;
-#[expect(
-    clippy::useless_conversion,
-    reason = "PyO3 0.22 generates identity conversions for PyErr"
-)]
 pub mod correlation;
 pub mod dataset;
 pub mod types;
@@ -122,10 +118,6 @@ mod pairs;
 mod results;
 mod spill;
 
-#[expect(
-    clippy::useless_conversion,
-    reason = "PyO3 0.22 generates identity conversions for PyErr"
-)]
 mod python;
 
 pub use python::{InvalidAdjustmentMethod, InvalidCorrelationMethod};

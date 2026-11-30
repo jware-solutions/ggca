@@ -76,7 +76,7 @@ impl Adjustment for BenjaminiYekutieli {
     }
 }
 
-#[pyclass(eq, eq_int)]
+#[pyclass(eq, eq_int, from_py_object)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdjustmentMethod {
     BenjaminiHochberg = 1,
